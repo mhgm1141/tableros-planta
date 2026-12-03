@@ -4,14 +4,14 @@ Three live dashboards for a **simulated biscuit factory**: the plant moves with 
 restart, lots start and finish, and the warehouse runs late or on time. All the data is invented by the
 simulator in this repository.
 
-**Live demo:** https://mhgm1141.github.io/portafolio-tableros/ · Every page has an **ES / EN** switch.
+**Live demo:** https://mhgm1141.github.io/tableros-planta/ · Every page has an **ES / EN** switch.
 *[Versión en español más abajo](#español).*
 
 | Dashboard | The question it answers | Demo |
 |---|---|---|
-| **Plant status** | Is every machine producing right now? If not, why, and for how long? | [plant-status](https://mhgm1141.github.io/portafolio-tableros/plant-status/) |
-| **Production queue** | What runs next on each machine, and has the warehouse sent its material yet? | [production-queue](https://mhgm1141.github.io/portafolio-tableros/production-queue/) |
-| **Warehouse service** | Does the warehouse deliver on time to the lines and to customers? Where is the stock? | [warehouse-service](https://mhgm1141.github.io/portafolio-tableros/warehouse-service/) |
+| **Plant status** | Is every machine producing right now? If not, why, and for how long? | [plant-status](https://mhgm1141.github.io/tableros-planta/plant-status/) |
+| **Production queue** | What runs next on each machine, and has the warehouse sent its material yet? | [production-queue](https://mhgm1141.github.io/tableros-planta/production-queue/) |
+| **Warehouse service** | Does the warehouse deliver on time to the lines and to customers? Where is the stock? | [warehouse-service](https://mhgm1141.github.io/tableros-planta/warehouse-service/) |
 
 ![Plant status](docs/img/plant-status.png)
 ![Production queue](docs/img/production-queue.png)
@@ -109,7 +109,7 @@ Tres tableros en vivo sobre una **fábrica de galletas simulada**: la planta ava
 paran y arrancan, los lotes empiezan y terminan, y el almacén cumple o se atrasa. Todos los datos los inventa
 el simulador de este repositorio.
 
-**Demo en vivo:** https://mhgm1141.github.io/portafolio-tableros/ · Cada página tiene un botón **ES / EN**.
+**Demo en vivo:** https://mhgm1141.github.io/tableros-planta/ · Cada página tiene un botón **ES / EN**.
 
 | Tablero | La pregunta que responde |
 |---|---|
