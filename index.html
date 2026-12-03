@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planta demo · Plant-floor dashboards</title>
+<meta name="description" content="Tres tableros en tiempo real sobre una planta de galletas simulada: estado de máquinas, cola de producción y servicio del almacén.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Planta demo · Tableros de planta en tiempo real">
+<meta property="og:description" content="Estado de máquinas, cola de producción y servicio del almacén de una planta simulada. HTML, CSS y JavaScript, ES/EN.">
+<meta property="og:image" content="https://mhgm1141.github.io/portafolio-tableros/docs/img/plant-status.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b2331'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%231a7f47'/%3E%3C/svg%3E">
+<!-- Same theme as the dashboards: the visitor's last choice there, or the system setting. -->
+<script src="shared/header.js" data-themes="light dark"></script>
+<style>
+  :root, [data-theme="light"] { --bg: #eef1f6; --card: #fff; --line: #d5dbe5; --ink: #1b2331; --muted: #5a6779; --run: #1a7f47; }
+  [data-theme="dark"] { --bg: #14171c; --card: #1e2228; --line: #2f3742; --ink: #e6eaf0; --muted: #9aa5b4; --run: #1baf7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; line-height: 1.5; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 20px 40px; }
+
+  .top { display: flex; align-items: center; gap: 12px; }
+  .brand { font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  .brand i { width: 12px; height: 12px; border-radius: 3px; background: var(--run); display: inline-block; }
+  .lang-switch { margin-left: auto; display: inline-flex; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--card); }
+  .lang-switch button { font: inherit; font-size: 12px; font-weight: 700; border: 0; background: transparent; color: var(--muted); padding: 5px 12px; cursor: pointer; }
+  .lang-switch button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+  .hero { margin-top: 24px; max-width: 760px; }
+  h1 { font-size: clamp(32px, 4.6vw, 54px); line-height: 1.08; margin: 0; letter-spacing: -.01em; }
+  .intro { font-size: 19px; color: var(--muted); margin: 20px 0 0; max-width: 36em; }
+
+  h2 { font-size: 22px; margin: 56px 0 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 16px; }
+  a.card { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+           overflow: hidden; color: inherit; text-decoration: none; transition: transform .2s, box-shadow .2s; }
+  a.card:hover, a.card:focus-visible { transform: translateY(-3px); box-shadow: 0 10px 28px rgba(20, 30, 50, .14); }
+  a.card:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  a.card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top left; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .card .body { padding: 16px 18px 18px; display: flex; flex-direction: column; flex: 1; }
+  .card h3 { font-size: 19px; margin: 0 0 4px; }
+  .card p { margin: 0; color: var(--muted); }
+  .card .go { margin-top: auto; padding-top: 12px; font-weight: 600; color: var(--run); }
+
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted);
+           display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; }
+  footer a { color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--line); }
+  footer a:hover { border-bottom-color: var(--ink); }
+  footer .links { display: flex; gap: 16px; }
+
+  @media (max-width: 860px) { .hero { margin-top: 16px; } }
+  @media (prefers-reduced-motion: reduce) { a.card { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <span class="brand"><i></i>Planta demo</span>
+    <span data-lang-switch></span>
+  </div>
+
+  <section class="hero">
+    <h1 data-i18n="title"></h1>
+    <p class="intro" data-i18n="intro"></p>
+  </section>
+
+  <h2 data-i18n="walk"></h2>
+  <div class="grid">
+    <a class="card" href="plant-status/">
+      <img src="docs/img/plant-status.png" alt="" loading="lazy">
+      <div class="body"><h3 data-i18n="c1.title"></h3><p data-i18n="c1.text"></p><span class="go" data-i18n="go"></span></div>
+    </a>
+    <a class="card" href="production-queue/">
+      <img src="docs/img/production-queue.png" alt="" loading="lazy">
+      <div class="body"><h3 data-i18n="c2.title"></h3><p data-i18n="c2.text"></p><span class="go" data-i18n="go"></span></div>
+    </a>
+    <a class="card" href="warehouse-service/">
+      <img src="docs/img/warehouse-service.png" alt="" loading="lazy">
+      <div class="body"><h3 data-i18n="c3.title"></h3><p data-i18n="c3.text"></p><span class="go" data-i18n="go"></span></div>
+    </a>
+  </div>
+
+  <footer>
+    <span data-i18n="footer"></span>
+    <span class="links">
+      <a href="https://github.com/mhgm1141/portafolio-tableros" data-i18n="code"></a>
+      <a href="https://www.linkedin.com/in/gutierrezmh/">LinkedIn</a>
+    </span>
+  </footer>
+</div>
+
+<script src="shared/i18n.js"></script>
+<script>
+I18N.add({
+  es: {
+    title: "Tableros de planta en tiempo real",
+    intro: "Monitoreo de producción y almacén de una planta de galletas simulada. Los datos provienen de un simulador de eventos discretos en Python y se actualizan según la hora local.",
+    walk: "Tableros",
+    "c1.title": "Estado de planta",
+    "c1.text": "Estado actual de cada máquina, lote en curso y tiempo en el estado.",
+    "c2.title": "Programación",
+    "c2.text": "Secuencia de lotes por máquina y abastecimiento de material desde almacén.",
+    "c3.title": "Control de almacén",
+    "c3.text": "Nivel de servicio a líneas y clientes, y ubicación del stock.",
+    go: "Abrir",
+    footer: "Proyecto personal de Manuel Gutiérrez.",
+    code: "Código fuente",
+  },
+  en: {
+    title: "Real-time plant-floor dashboards",
+    intro: "Production and warehouse monitoring for a simulated biscuit plant. Data comes from a discrete-event simulator in Python and updates with local time.",
+    walk: "Dashboards",
+    "c1.title": "Plant status",
+    "c1.text": "Current status of every machine, active lot and time in status.",
+    "c2.title": "Production queue",
+    "c2.text": "Lot sequence per machine and material supply from the warehouse.",
+    "c3.title": "Warehouse service",
+    "c3.text": "Service level to lines and customers, and stock location.",
+    go: "Open",
+    footer: "A personal project by Manuel Gutiérrez.",
+    code: "Source code",
+  },
+});
+</script>
+</body>
+</html>

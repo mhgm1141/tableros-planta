@@ -1,0 +1,74 @@
+/* Header shared by the three dashboards.
+ *
+ * Left: the title, plus the machine counters where the page has them; they stack when space runs out.
+ * Right: theme, language and clock, always level with the title. Below 760 px they get a row of their own.
+ * Colours come from each page: --ink, --muted, --line, --card, --run, --plan, --down,
+ * and --accent / --on-accent for the selected language.
+ */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; flex: none; }
+header .left { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+header .right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 14px; }
+
+/* Home button (back to the landing page) next to the dashboard's name. */
+header .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.home {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 34px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); text-decoration: none;
+}
+.home:hover { border-color: var(--muted); }
+.home:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.home svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+h1 { font-size: clamp(22px, 2.2vw, 30px); margin: 0; font-weight: 650; letter-spacing: .01em; }
+
+/* Machine counters: one dot per state colour, pulsing while its count is above zero. */
+.summary { display: flex; align-items: center; gap: clamp(12px, 1.6vw, 26px); }
+.summary .group { display: flex; align-items: center; gap: 7px; }
+.summary .dot {
+  --c: var(--muted);
+  width: clamp(11px, 1.1vw, 15px); height: clamp(11px, 1.1vw, 15px); border-radius: 50%; flex: none;
+  background: var(--c); animation: pulse 1.8s ease-in-out infinite;
+}
+.summary .dot.run { --c: var(--run); }
+.summary .dot.plan { --c: var(--plan); }
+.summary .dot.down { --c: var(--down); }
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 32%, transparent); }
+  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--c) 7%, transparent); }
+}
+.summary .group.empty .dot { animation: none; opacity: .4; }
+.summary .group.empty .count { color: var(--muted); }
+.summary .count { font-size: clamp(19px, 2vw, 27px); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.summary .what { font-size: clamp(10px, .85vw, 12px); color: var(--muted); text-transform: uppercase; letter-spacing: .07em; white-space: nowrap; }
+
+.icon-button {
+  font: inherit; font-size: 18px; width: 34px; height: 30px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+}
+.icon-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.icon-button.spin { animation: spin .34s ease; }
+@keyframes spin { from { transform: rotate(-180deg); } to { transform: none; } }
+
+.lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--card); }
+.lang-switch button {
+  font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+  border: 0; background: transparent; color: var(--muted); padding: 4px 10px; cursor: pointer;
+}
+.lang-switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.lang-switch button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+.clock { text-align: right; line-height: 1; }
+.clock .time { font-size: clamp(30px, 3.6vw, 48px); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.clock .date { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-top: 3px; }
+
+@media (max-width: 760px) {
+  header .left { flex-basis: 100%; }
+  header .right { margin-left: 0; width: 100%; }
+  header .right .clock { margin-left: auto; }
+  .summary { flex-wrap: wrap; row-gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .summary .dot, .icon-button.spin { animation: none; }
+}

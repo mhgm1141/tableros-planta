@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planta demo · Production queue</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b2331'/%3E%3Crect x='7' y='8' width='18' height='4' rx='2' fill='%231a7f47'/%3E%3Crect x='7' y='14' width='13' height='4' rx='2' fill='%239a6a0a'/%3E%3Crect x='7' y='20' width='8' height='4' rx='2' fill='%238a94a4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../shared/header.css">
+<script src="../shared/header.js" data-themes="light dark cb"></script>
+<style>
+  /* Same state colours as the plant-status board (--plan and --down are its names for amber and red). */
+  :root, [data-theme="light"] {
+    --bg: #eef1f6; --card: #fff; --line: #d5dbe5; --ink: #1b2331; --muted: #5a6779;
+    --run: #1a7f47; --amber: #9a6a0a; --red: #c0392b; --off: #8a94a4; --blue: #2b6cb0;
+    --bg-green: #f1faf5; --bg-amber: #fdf6e7; --bg-red: #fdeeec; --bg-reserve: #f2f5f9;
+    --edge-reserve: #7f8ea3; --band: #dae1ea;
+    --plan: var(--amber); --down: var(--red); --badge: var(--red);
+    --accent: var(--ink); --on-accent: var(--bg);
+  }
+  [data-theme="dark"] {
+    --bg: #14171c; --card: #1e2228; --line: #2f3742; --ink: #e6eaf0; --muted: #9aa5b4;
+    --run: #1baf7a; --amber: #bd8200; --red: #e34948; --off: #6b7684; --blue: #58a6ff;
+    --bg-green: #16261f; --bg-amber: #2a2213; --bg-red: #2c1a1a; --bg-reserve: #1b2027;
+    --edge-reserve: #6b7684; --band: #242a32;
+    --badge: #c0392b; /* white text needs a darker red than the night-theme one */
+  }
+  /* Colour-blind view: blue / orange / magenta, plus a symbol on each coloured material count. */
+  [data-theme="cb"] {
+    --bg: #eef1f6; --card: #fff; --line: #d5dbe5; --ink: #1b2331; --muted: #5a6779;
+    --run: #005b96; --amber: #b35900; --red: #9b2f6b; --off: #8a94a4; --blue: #444c56;
+    --bg-green: #eef4fa; --bg-amber: #fdf2e8; --bg-red: #fbeef5; --bg-reserve: #f2f5f9;
+    --edge-reserve: #7f8ea3; --band: #dae1ea;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; padding: 10px 14px 8px; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: background-color .4s, color .4s;
+  }
+  /* Header layout, counters, theme, language and clock come from shared/header.css. */
+  header { margin-bottom: 8px; }
+
+  /* Area tabs: same size and sliding pill as the plant-status board. */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; position: relative; flex: none; margin: 0 0 8px; }
+  .tabs > button {
+    font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; padding: 6px 16px;
+    border-radius: 20px; color: var(--muted); background: var(--card); border: 1px solid var(--line);
+    position: relative; z-index: 1;
+  }
+  .tabs > button:hover { border-color: var(--muted); }
+  .tabs > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* Red badge: machines stopped without a plan in that area. */
+  .tabs .stopped { margin-left: 6px; font-size: 11px; font-weight: 700; color: #fff; background: var(--badge);
+                   border-radius: 10px; padding: 0 6px; }
+  .pill { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; border-radius: 20px;
+          background: var(--ink); overflow: hidden;
+          transition: transform .45s cubic-bezier(.4, 0, .2, 1), width .45s cubic-bezier(.4, 0, .2, 1), height .45s cubic-bezier(.4, 0, .2, 1); }
+  .pill-layer { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; gap: 8px;
+                transition: transform .45s cubic-bezier(.4, 0, .2, 1); }
+  /* Each copy must be exactly as wide as its button, or the copies drift and the last one wraps out of the pill. */
+  .pill-layer > span { font-size: 15px; font-weight: 600; padding: 6px 16px; border: 1px solid transparent;
+                       border-radius: 20px; color: var(--bg); white-space: nowrap; }
+  .pill.unplaced { opacity: 0; } .pill.unplaced, .pill.unplaced .pill-layer { transition: none; }
+
+  #notice { display: none; margin-bottom: 8px; padding: 8px 14px; border-radius: 8px; background: var(--red); color: #fff; font-weight: 600; }
+  #notice.visible { display: block; }
+
+  .frame { flex: 1; min-height: 0; overflow: auto; }
+  @keyframes enter-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  @keyframes enter-left  { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+  .frame.forward  { animation: enter-right .34s ease-out; }
+  .frame.backward { animation: enter-left  .34s ease-out; }
+
+  table.queue { width: 100%; height: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 6px; }
+  table.queue th.corner { width: 72px; }
+  table.queue thead th { text-align: left; vertical-align: bottom; padding: 2px 4px 4px; border-bottom: 3px solid var(--off); }
+  table.queue thead th.run  { border-bottom-color: var(--run); }
+  table.queue thead th.plan { border-bottom-color: var(--amber); }
+  table.queue thead th.down { border-bottom-color: var(--red); }
+  .m-name { font-size: clamp(16px, 1.5vw, 22px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-code { font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .05em; }
+  .m-status { font-size: 12px; font-weight: 700; letter-spacing: .05em; }
+  .m-status.run { color: var(--run); } .m-status.plan { color: var(--amber); } .m-status.down { color: var(--red); } .m-status.off { color: var(--muted); }
+  .m-queue { font-size: 11px; color: var(--muted); }
+  tbody th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; text-align: right; padding-right: 4px; font-weight: 600; }
+  tbody td { vertical-align: top; padding: 0; }
+
+  .card {
+    height: 100%; min-height: 74px; background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--off);
+    border-radius: 8px; padding: 6px 10px; display: flex; flex-direction: column; gap: 1px; overflow: hidden;
+  }
+  tr.now .card { box-shadow: 0 0 0 5px var(--band); }
+  .card.green { border-left-color: var(--run); background: var(--bg-green); }
+  .card.amber { border-left-color: var(--amber); background: var(--bg-amber); }
+  .card.red   { border-left-color: var(--red); background: var(--bg-red); }
+  .card.to-reserve { border-left-color: var(--edge-reserve); background: var(--bg-reserve); }
+  .card.no-data .material { color: var(--muted); font-weight: 400; font-style: italic; }
+  .card .code { font-size: clamp(15px, 1.35vw, 21px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .product { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .material { font-size: clamp(13px, 1.1vw, 16px); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .card .material small { font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+  .card.green .material .n { color: var(--run); } .card.amber .material .n { color: var(--amber); } .card.red .material .n { color: var(--red); }
+  .card .flow { font-size: 11px; color: var(--blue); text-transform: uppercase; font-weight: 600; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .flow span { color: var(--muted); }
+  .card .when { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: auto; }
+  .card .bang { display: inline-block; color: var(--red); font-weight: 900; margin-left: 4px; animation: bang 1.6s ease-in-out infinite; }
+  @keyframes bang { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.5); } }
+  .card.short { animation: shake 1.5s ease-in-out infinite; }
+  @keyframes shake { 0%, 90%, 100% { transform: none; } 92% { transform: translateX(-3px); } 94% { transform: translateX(3px); } 96% { transform: translateX(-2px); } 98% { transform: translateX(2px); } }
+  .slot-empty { height: 100%; min-height: 74px; border: 2px dashed var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center;
+                color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; text-align: center; padding: 6px; }
+  .slot-none { color: var(--muted); text-align: center; padding-top: 24px; }
+
+  /* Ingredient stock panel, mixing only. */
+  #panel { flex: none; margin-top: 4px; }
+  #panel[hidden] { display: none; }
+  .panel-bar { width: 100%; font: inherit; font-size: 14px; font-weight: 650; text-align: left; cursor: pointer; padding: 8px 12px;
+               border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); display: flex; align-items: center; gap: 10px; }
+  .panel-bar .chev { width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-135deg); transition: transform .3s; }
+  #panel.open .panel-bar .chev { transform: rotate(45deg); }
+  .panel-bar .note { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .panel-body { display: none; max-height: 34vh; overflow: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  #panel.open .panel-body { display: block; }
+  table.kardex { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.kardex th { position: sticky; top: 0; background: var(--card); text-align: right; padding: 6px 10px; font-size: 11px; text-transform: uppercase;
+                    letter-spacing: .05em; color: var(--muted); cursor: pointer; border-bottom: 1px solid var(--line); white-space: nowrap; user-select: none; }
+  table.kardex th:first-child, table.kardex td:first-child { text-align: left; }
+  table.kardex th[aria-sort="ascending"]::after { content: " ▲"; } table.kardex th[aria-sort="descending"]::after { content: " ▼"; }
+  table.kardex td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+  table.kardex td:first-child { text-transform: uppercase; font-weight: 600; }
+  table.kardex td.total { font-weight: 700; }
+  table.kardex tr.alert td { background: var(--red); color: #fff; }
+
+  @media (max-width: 720px) {
+    body { overflow: auto; height: auto; }
+    .frame { overflow-x: auto; }
+    table.queue { min-width: 640px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="left">
+    <div class="brand">
+      <a class="home" href="../" data-i18n-title="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9v12h4.5v-6.5h4V21h4.5V9"/></svg><span class="sr" data-i18n="back"></span></a>
+      <h1 data-i18n="title"></h1>
+    </div>
+    <span class="summary" id="summary"></span>
+  </div>
+  <div class="right">
+    <button type="button" class="icon-button" id="theme"></button>
+    <span data-lang-switch></span>
+    <div class="clock"><div class="time" id="time">—</div><div class="date" id="date"></div></div>
+  </div>
+</header>
+<div id="notice" role="alert"></div>
+<div class="tabs" id="tabs" role="tablist"></div>
+<div class="frame" id="frame"></div>
+<div id="panel" hidden>
+  <button type="button" class="panel-bar" id="panel-bar" aria-expanded="false">
+    <span class="chev" aria-hidden="true"></span><span data-i18n="kardexTitle"></span>
+    <span class="note" data-i18n="kardexNote"></span>
+  </button>
+  <div class="panel-body" id="panel-body"></div>
+</div>
+
+<script src="../shared/i18n.js"></script>
+<script src="../shared/plant.js"></script>
+<script src="../shared/materials.js"></script>
+<script>
+I18N.add({
+  es: {
+    title: "Programación", back: "Inicio",
+    loadError: "No se pudo cargar la simulación. Abre la página con serve.py o desde GitHub Pages.",
+    drawError: "Falló el dibujo del tablero: {msg}",
+    "sum.run": "en marcha", "sum.plan": "pausa planificada", "sum.down": "paradas",
+    rowNow: "En curso",
+    queued: "{n} en cola (48 h)",
+    lotPrefix: "OT",
+    "unit.MIXING": "PALLETS", "unit.FORMING": "SACOS", "unit.BAKING": "BIDONES", "unit.PACKAGING": "BOBINAS",
+    notReserved: "sin reservar",
+    noWarehouse: "sin material de almacén",
+    flow: "{r} recibidos", flowUsed: " · {c} consumidos",
+    sentHint: "El almacén ya despachó {s} de {r} reservados",
+    toReserveHint: "Falta reservar parte del material",
+    shortHint: "Ya consumió todo lo recibido y no hay nada en camino",
+    missingProduct: "(sin producto)",
+    "st.RUNNING": "EN MARCHA", "st.CHANGEOVER": "CAMBIO", "st.CLEANING": "LIMPIEZA",
+    "st.WAITING": "EN ESPERA", "st.DOWN": "PARADA", "st.NO_ORDER": "SIN ORDEN", "st.OUT_OF_SERVICE": "FUERA DE SERVICIO",
+    kardexTitle: "Ingredientes en almacén",
+    kardexNote: "kg · en rojo, la cola de las próximas 48 h pide más de lo que hay en racks",
+    "col.sku": "Ingrediente", "col.racks": "Racks", "col.total": "Total", "col.need": "Pide la cola",
+  },
+  en: {
+    title: "Production queue", back: "Home",
+    loadError: "Couldn't load the simulation. Open this page through serve.py or GitHub Pages.",
+    drawError: "The dashboard failed to draw: {msg}",
+    "sum.run": "running", "sum.plan": "planned stop", "sum.down": "down",
+    rowNow: "Now",
+    queued: "{n} queued (48 h)",
+    lotPrefix: "WO",
+    "unit.MIXING": "PALLETS", "unit.FORMING": "SACKS", "unit.BAKING": "DRUMS", "unit.PACKAGING": "REELS",
+    notReserved: "not reserved",
+    noWarehouse: "no warehouse material",
+    flow: "{r} received", flowUsed: " · {c} used",
+    sentHint: "The warehouse has sent {s} of the {r} reserved",
+    toReserveHint: "Part of the material is still to be reserved",
+    shortHint: "Everything received has been used and nothing is on the way",
+    missingProduct: "(no product)",
+    "st.RUNNING": "RUNNING", "st.CHANGEOVER": "CHANGEOVER", "st.CLEANING": "CLEANING",
+    "st.WAITING": "WAITING", "st.DOWN": "DOWN", "st.NO_ORDER": "NO ORDER", "st.OUT_OF_SERVICE": "OUT OF SERVICE",
+    kardexTitle: "Ingredients in stock",
+    kardexNote: "kg · red rows: the next 48 h of queue need more than the racks hold",
+    "col.sku": "Ingredient", "col.racks": "Racks", "col.total": "Total", "col.need": "Queue needs",
+  },
+});
+const t = I18N.t;
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ROWS = 4;
+const AREAS_WITH_MATERIAL = ["MIXING", "FORMING", "BAKING", "PACKAGING"];
+const SYMBOL = { green: "✓ ", amber: "◑ ", red: "✕ " };
+
+/* ---------- theme (shared/header.js): the colour-blind one also draws symbols ---------- */
+Header.onChange(() => { if (lastSnapshot) draw(lastSnapshot); });
+
+/* ---------- formatting ---------- */
+function planned(minute) {
+  // Wall-clock minutes from Monday 00:00, like Plant.minuteOfWeek: adding milliseconds instead
+  // would be an hour off in the week the clocks change.
+  const monday = weekStart();
+  const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 0, minute);
+  const hm = date.toLocaleTimeString(I18N.locale(), { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = I18N.lang === "es"
+    ? `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`
+    : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${day} · ${hm}`;
+}
+function weekStart() {
+  const now = new Date();
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  monday.setDate(monday.getDate() - ((now.getDay() + 6) % 7));
+  return monday;
+}
+
+/* ---------- cards ---------- */
+function card(machine, item, isNow) {
+  const lot = item.lot;
+  const product = I18N.pick(Plant.data.productById[lot.product]) || t("missingProduct");
+  const area = machine.area;
+  let cls = "no-data", material = `<div class="material">${t("noWarehouse")}</div>`, flow = "", title = "";
+  let short = false;
+  if (AREAS_WITH_MATERIAL.includes(area)) {
+    const s = Materials.lotState(machine.code, lot.n, lastSnapshot.minute, item.shift, item.planned);
+    cls = s.colour;
+    if (s.reserved === 0) {
+      material = `<div class="material">${t("notReserved")}</div>`;
+    } else {
+      const symbol = Header.theme === "cb" && !s.notDue ? (SYMBOL[s.colour] || "") : "";
+      const plus = s.missing ? `<span title="${esc(t("toReserveHint"))}">+</span>` : "";
+      material = `<div class="material"><span class="n" title="${esc(t("sentHint", { s: s.sent, r: s.reserved }))}">${symbol}${s.sent}/${s.reserved}</span>${plus} <small>${t("unit." + area)}</small></div>`;
+    }
+    // Used everything received, nothing on the way, and more is due: material is short.
+    short = isNow && s.received >= 1 && s.consumed >= s.received && s.inTransit === 0
+      && (s.reserved > s.sent || s.missing);
+    if (short) {
+      material = material.replace("</div>", `<span class="bang" title="${esc(t("shortHint"))}">!</span></div>`);
+      title = t("shortHint");
+    }
+    if (s.sent > 0) {
+      flow = `<div class="flow">${t("flow", { r: s.received })}<span>${t("flowUsed", { c: s.consumed })}</span></div>`;
+    }
+  }
+  const when = isNow ? "" : `<div class="when">${planned(item.planned)}</div>`;
+  return `<div class="card ${cls}${short ? " short" : ""}"${title ? ` title="${esc(title)}"` : ""}>
+      <div class="code">${t("lotPrefix")} ${lot.n}</div>
+      <div class="product" title="${esc(product)}">${esc(product)}</div>
+      ${material}${flow}${when}
+    </div>`;
+}
+
+/* ---------- tabs ---------- */
+let chosen = "MIXING";
+try { chosen = localStorage.getItem("plantaDemo.queue.area") || "MIXING"; } catch (e) { /* ignore */ }
+let tabOrder = [], direction = null, lastSnapshot = null;
+
+function choose(key) {
+  if (key === chosen) return;
+  const from = tabOrder.indexOf(chosen), to = tabOrder.indexOf(key);
+  direction = to > from ? "forward" : "backward";
+  chosen = key;
+  try { localStorage.setItem("plantaDemo.queue.area", key); } catch (e) { /* ignore */ }
+  panelOpen = false;
+  if (lastSnapshot) draw(lastSnapshot);
+}
+
+/* The badge counts the machines stopped without a plan (red), like the "down" counter.
+   The tabs are rebuilt only when a label or a badge changes, so the keyboard focus survives refreshes. */
+function drawTabs(areas) {
+  tabOrder = areas.map(a => a.key);
+  if (!tabOrder.includes(chosen)) chosen = tabOrder[0];
+  const box = document.getElementById("tabs");
+  const down = a => a.machines.filter(m => m.tone === "down").length;
+  const label = a => esc(I18N.pick(a.title));
+  const badge = a => down(a) ? `<span class="stopped">${down(a)}</span>` : "";
+  const signature = areas.map(a => `${a.key}:${I18N.pick(a.title)}:${down(a)}`).join("|");
+  if (box.dataset.signature !== signature) {
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    box.dataset.signature = signature;
+    box.innerHTML =
+      `<span class="pill unplaced" aria-hidden="true"><span class="pill-layer">${
+        areas.map(a => `<span>${label(a)}${badge(a)}</span>`).join("")}</span></span>` +
+      areas.map(a => `<button type="button" role="tab" data-key="${a.key}">${label(a)}${badge(a)}</button>`).join("");
+    box.querySelectorAll(":scope > button").forEach(b => b.addEventListener("click", () => choose(b.dataset.key)));
+    if (focused) { const b = box.querySelector(`:scope > button[data-key="${focused}"]`); if (b) b.focus(); }
+  }
+  box.querySelectorAll(":scope > button").forEach(b => {
+    const active = b.dataset.key === chosen;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", active);
+  });
+  placePill(box);
+}
+
+function placePill(box) {
+  const pill = box.querySelector(".pill"), active = box.querySelector(":scope > button.active");
+  if (!pill || !active) return;
+  const layer = pill.querySelector(".pill-layer");
+  const to = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+  const back = `translate(${-active.offsetLeft}px, ${-active.offsetTop}px)`;
+  pill.style.width = active.offsetWidth + "px";
+  pill.style.height = active.offsetHeight + "px";
+  // Exact (fractional) width, so the copies wrap at the same place as the buttons.
+  layer.style.width = box.getBoundingClientRect().width + "px";
+  if (pill.classList.contains("unplaced") && previousPill) {
+    // Rebuilt because a badge changed: start where the old pill was, then slide.
+    pill.classList.remove("unplaced");
+    pill.style.transition = layer.style.transition = "none";
+    pill.style.transform = previousPill; layer.style.transform = previousLayer;
+    void pill.offsetWidth;
+    pill.style.transition = layer.style.transition = "";
+  } else if (pill.classList.contains("unplaced")) {
+    requestAnimationFrame(() => pill.classList.remove("unplaced"));
+  }
+  pill.style.transform = to; layer.style.transform = back;
+  previousPill = to; previousLayer = back;
+}
+let previousPill = null, previousLayer = null;
+
+function drawSummary(machines) {
+  const count = tone => machines.filter(m => m.tone === tone).length;
+  const group = (tone, n, what) =>
+    `<span class="group${n === 0 ? " empty" : ""}"><span class="dot ${tone}"></span><span class="count">${n}</span><span class="what">${what}</span></span>`;
+  document.getElementById("summary").innerHTML =
+    group("run", count("run"), t("sum.run")) + group("plan", count("plan"), t("sum.plan")) + group("down", count("down"), t("sum.down"));
+}
+
+/* ---------- table ---------- */
+function draw(snap) {
+  const areas = snap.areas;
+  drawTabs(areas);
+  const area = areas.find(a => a.key === chosen);
+  const machines = area.machines;
+  // The counters describe the area on screen, as in the plant-status board.
+  drawSummary(machines);
+  const queues = machines.map(m => m.status === "OUT_OF_SERVICE" ? null : Materials.queue(m, snap.minute, ROWS));
+
+  const head = machines.map((m, i) => {
+    const q = queues[i];
+    return `<th class="${m.tone}">
+        <div class="m-name">${esc(I18N.pick(m.alias))}</div>
+        <div class="m-code">${esc(m.code)}</div>
+        <div class="m-status ${m.tone}">${esc(t("st." + m.status))}</div>
+        ${q && q.total > ROWS ? `<div class="m-queue">${t("queued", { n: q.total })}</div>` : ""}
+      </th>`;
+  }).join("");
+
+  const rows = [];
+  rows.push(`<tr class="now"><th scope="row">${t("rowNow")}</th>${machines.map((m, i) => {
+    const q = queues[i];
+    if (!q || !q.current) return `<td><div class="slot-empty">${esc(t("st." + m.status))}</div></td>`;
+    return `<td>${card(m, q.current, true)}</td>`;
+  }).join("")}</tr>`);
+  for (let r = 0; r < ROWS; r++) {
+    rows.push(`<tr><th scope="row">+${r + 1}</th>${machines.map((m, i) => {
+      const q = queues[i];
+      const item = q && q.next[r];
+      return item ? `<td>${card(m, item, false)}</td>` : `<td><div class="slot-none">—</div></td>`;
+    }).join("")}</tr>`);
+  }
+
+  const frame = document.getElementById("frame");
+  frame.innerHTML = `<table class="queue"><thead><tr><th class="corner"></th>${head}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  frame.classList.remove("forward", "backward");
+  if (direction) { void frame.offsetWidth; frame.classList.add(direction); direction = null; }
+
+  drawPanel(snap);
+}
+
+/* ---------- ingredient stock panel ---------- */
+let panelOpen = false, sortKey = null, sortDir = 0;
+document.getElementById("panel-bar").addEventListener("click", () => {
+  panelOpen = !panelOpen;
+  if (lastSnapshot) drawPanel(lastSnapshot);
+});
+
+function drawPanel(snap) {
+  const panel = document.getElementById("panel");
+  panel.hidden = chosen !== "MIXING";
+  if (panel.hidden) return;
+  panel.classList.toggle("open", panelOpen);
+  document.getElementById("panel-bar").setAttribute("aria-expanded", panelOpen);
+  if (!panelOpen) return;
+
+  const mixers = snap.areas.find(a => a.key === "MIXING").machines;
+  const columns = [
+    { key: "sku", title: t("col.sku"), text: true },
+    { key: "racks", title: t("col.racks") },
+    ...mixers.map(m => ({ key: "m:" + m.code, title: I18N.pick(m.alias) })),
+    { key: "total", title: t("col.total") },
+    { key: "need", title: t("col.need") },
+  ];
+  const value = (row, key) => key === "sku" ? I18N.pick(Plant.data.materials.skus[row.sku])
+    : key.startsWith("m:") ? (row.machines[key.slice(2)] || 0) : row[key];
+
+  let rows = Materials.kardex(snap);
+  rows.sort((a, b) => (b.alert - a.alert) || (b.need - a.need) || value(a, "sku").localeCompare(value(b, "sku")));
+  if (sortKey && sortDir) {
+    const col = columns.find(c => c.key === sortKey);
+    rows.sort((a, b) => {
+      const va = value(a, sortKey), vb = value(b, sortKey);
+      const d = col.text ? String(va).localeCompare(String(vb)) : (vb - va);
+      return sortDir === 1 ? d : -d;
+    });
+  }
+  const kg = v => v ? new Intl.NumberFormat(I18N.locale(), { maximumFractionDigits: 0 }).format(v) : "—";
+  const scroll = document.getElementById("panel-body").scrollTop;
+  document.getElementById("panel-body").innerHTML = `<table class="kardex"><thead><tr>${columns.map(c =>
+      `<th data-key="${c.key}" tabindex="0" aria-sort="${sortKey === c.key && sortDir ? (sortDir === 1 ? (c.text ? "ascending" : "descending") : (c.text ? "descending" : "ascending")) : "none"}">${esc(c.title)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr class="${r.alert ? "alert" : ""}">${columns.map(c =>
+      c.text ? `<td>${esc(value(r, c.key))}</td>`
+             : `<td class="${c.key === "total" ? "total" : ""}">${kg(value(r, c.key))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  document.getElementById("panel-body").scrollTop = scroll;
+  // First click (or Enter) sorts, second reverses, third goes back to the default order.
+  const sortBy = key => {
+    if (sortKey !== key) { sortKey = key; sortDir = 1; }
+    else sortDir = sortDir === 1 ? -1 : 0;
+    drawPanel(lastSnapshot);
+    const th = document.querySelector(`table.kardex th[data-key="${key}"]`);
+    if (th) th.focus();
+  };
+  document.querySelectorAll("table.kardex th").forEach(th => {
+    th.addEventListener("click", () => sortBy(th.dataset.key));
+    th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sortBy(th.dataset.key); } });
+  });
+}
+
+/* ---------- refresh (the clock and theme live in shared/header.js) ---------- */
+function refresh() {
+  const notice = document.getElementById("notice");
+  try {
+    lastSnapshot = Plant.snapshot(new Date());
+    draw(lastSnapshot);
+    notice.classList.remove("visible");
+  } catch (e) {
+    notice.textContent = t("drawError", { msg: e.message });
+    notice.classList.add("visible");
+  }
+}
+I18N.onChange(() => { if (lastSnapshot) draw(lastSnapshot); });
+let resizeTimer = null;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (lastSnapshot) draw(lastSnapshot); }, 150);
+});
+
+(async () => {
+  try {
+    await Plant.load("../data/events.json");
+  } catch (e) {
+    const notice = document.getElementById("notice");
+    notice.textContent = t("loadError");
+    notice.classList.add("visible");
+    return;
+  }
+  refresh();
+  setInterval(refresh, 10000);
+})();
+</script>
+</body>
+</html>

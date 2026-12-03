@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planta demo · Plant status</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b2331'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%231a7f47'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../shared/header.css">
+<script src="../shared/header.js" data-themes="light dark cb"></script>
+<style>
+  :root, [data-theme="light"] {
+    --bg: #eef1f6; --card: #ffffff; --line: #d5dbe5; --ink: #1b2331; --muted: #5a6779;
+    --run: #1a7f47; --plan: #9a6a0a; --down: #c0392b; --off: #8a94a4;
+    --bg-run: #f1faf5; --bg-plan: #fdf6e7; --bg-down: #fdeeec; --area-bg: rgba(255, 255, 255, .5);
+    --accent: var(--ink); --on-accent: var(--bg); --badge: var(--down);
+    --shadow: 0 1px 3px rgba(20, 30, 50, .10), 0 4px 12px rgba(20, 30, 50, .05);
+  }
+  [data-theme="dark"] {
+    --bg: #14171c; --card: #1e2228; --line: #2f3742; --ink: #e6eaf0; --muted: #9aa5b4;
+    --run: #1baf7a; --plan: #bd8200; --down: #e34948; --off: #6b7684;
+    --bg-run: #16261f; --bg-plan: #2a2213; --bg-down: #2c1a1a; --area-bg: rgba(255, 255, 255, .03);
+    --shadow: 0 1px 3px rgba(0, 0, 0, .35);
+    --badge: #c0392b; /* white text needs a darker red than the night-theme one */
+  }
+  /* Colour-blind view: blue / orange / magenta instead of green / amber / red. */
+  [data-theme="cb"] {
+    --run: #005b96; --plan: #b35900; --down: #9b2f6b;
+    --bg-run: #eef4fa; --bg-plan: #fdf2e8; --bg-down: #fbeef5;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; padding: 10px 14px 8px;
+    background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: background-color .4s, color .4s;
+  }
+
+  /* ---------- header: layout, counters, theme, language and clock come from shared/header.css ---------- */
+  header { margin-bottom: 8px; }
+
+  #notice {
+    display: none; margin-bottom: 12px; padding: 10px 16px; border-radius: 8px;
+    background: var(--down); color: #fff; font-size: 17px; font-weight: 600; flex: none;
+  }
+  #notice.visible { display: block; }
+
+  /* ---------- area tabs with a sliding pill ---------- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; flex: none; position: relative; }
+  .tabs > button {
+    font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+    padding: 6px 16px; border-radius: 20px; color: var(--muted);
+    background: var(--card); border: 1px solid var(--line);
+    position: relative; z-index: 1;
+  }
+  .tabs > button:hover { border-color: var(--muted); }
+  .tabs > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* Red badge: machines stopped without a plan, as in the production-queue tabs. */
+  .tabs .stopped { margin-left: 6px; font-size: 11px; font-weight: 700; color: #fff; background: var(--badge);
+                   border-radius: 10px; padding: 0 6px; }
+  /* The pill sits on top and carries a white copy of the tab labels that
+     moves the opposite way, so it lights up the text it passes over. */
+  .pill {
+    position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none;
+    border-radius: 20px; background: var(--ink); overflow: hidden;
+    transition: transform .45s cubic-bezier(.4, 0, .2, 1), width .45s cubic-bezier(.4, 0, .2, 1), height .45s cubic-bezier(.4, 0, .2, 1);
+  }
+  .pill-layer {
+    position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; gap: 8px;
+    transition: transform .45s cubic-bezier(.4, 0, .2, 1);
+  }
+  .pill-layer > span {
+    font-size: 15px; font-weight: 600; padding: 6px 16px; border-radius: 20px;
+    border: 1px solid transparent; color: var(--bg); white-space: nowrap;
+  }
+  .pill.unplaced { opacity: 0; }
+  .pill.unplaced, .pill.unplaced .pill-layer { transition: none; }
+
+  @keyframes enter-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  @keyframes enter-left  { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+  #areas.forward  { animation: enter-right .45s cubic-bezier(.4, 0, .2, 1); }
+  #areas.backward { animation: enter-left  .45s cubic-bezier(.4, 0, .2, 1); }
+
+  /* ---------- areas and cards ---------- */
+  #areas { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+  .area { display: flex; flex-direction: column; min-height: 0; }
+  .area > h2 {
+    display: flex; align-items: baseline; gap: 12px; flex: none;
+    font-size: 17px; font-weight: 650; margin: 0 0 6px;
+    padding-bottom: 4px; border-bottom: 2px solid var(--line);
+  }
+  .area > h2 .count { font-size: 14px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .area > h2 .count.none { color: var(--down); }
+  .empty-area { color: var(--muted); font-style: italic; }
+
+  .grid {
+    display: grid; gap: 8px; align-items: start;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  .grid.roomy { grid-template-columns: repeat(auto-fill, minmax(240px, 340px)); }
+
+  .machine {
+    min-width: 0; background: var(--card); border: 1px solid var(--line);
+    border-left: 6px solid var(--off); border-radius: 10px; padding: 12px 15px 13px;
+    box-shadow: var(--shadow); display: flex; flex-direction: column;
+    min-height: clamp(116px, 14.5vh, 136px);
+  }
+  .grid.roomy .machine { min-height: clamp(148px, 19vh, 176px); }
+  .machine.run  { border-left-color: var(--run);  background: var(--bg-run); }
+  .machine.plan { border-left-color: var(--plan); background: var(--bg-plan); }
+  .machine.down { border-left-color: var(--down); background: var(--bg-down); }
+
+  .light {
+    --c: var(--off);
+    width: .58em; height: .58em; border-radius: 50%; flex: none; display: inline-block;
+    background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 18%, transparent);
+    animation: breathe 1.8s ease-in-out infinite;
+  }
+  .machine.run  .light { --c: var(--run); }
+  .machine.plan .light { --c: var(--plan); }
+  .machine.down .light { --c: var(--down); animation: alert 1.5s ease-in-out infinite; }
+  .machine.off  .light { animation: none; }
+  @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.42); opacity: .8; } }
+  @keyframes alert {
+    0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 38%, transparent); }
+    50% { box-shadow: 0 0 0 11px color-mix(in srgb, var(--c) 10%, transparent); }
+  }
+  @keyframes flash {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ink) 30%, transparent); }
+    100% { box-shadow: 0 0 0 16px transparent; }
+  }
+  .machine.changed { animation: flash 1.4s ease-out 3; }
+
+  .head { display: flex; align-items: center; gap: 8px; flex: none; }
+  .title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .name { font-size: clamp(18px, 1.85vw, 24px); font-weight: 700; letter-spacing: .02em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status-block { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+  .status { font-size: clamp(11px, .92vw, 14px); font-weight: 700; letter-spacing: .06em; white-space: nowrap; }
+  .status.run { color: var(--run); } .status.plan { color: var(--plan); }
+  .status.down { color: var(--down); } .status.off { color: var(--muted); }
+  .code { font-size: clamp(10px, .82vw, 12px); color: var(--muted); font-weight: 600; letter-spacing: .06em; white-space: nowrap; }
+  .detail { color: var(--muted); font-size: clamp(12px, 1vw, 14px); margin-top: 3px; flex: none; }
+
+  .order { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .order-line { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .order-code { font-size: clamp(22px, 2vw, 27px); font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+  .product {
+    color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .02em; line-height: 1.25; min-width: 0; flex: 1 1 auto; text-align: right;
+    overflow: hidden; white-space: nowrap;
+  }
+  .product > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* A name that does not fit slides at a constant speed on hover. */
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(var(--travel, 0)); } }
+  .product.slides { text-align: left; }
+  .product.slides:hover > span { overflow: visible; text-overflow: clip; animation: slide var(--dur, 6s) linear forwards; }
+
+  .figures { display: flex; gap: 14px; margin-top: auto; padding-top: 6px; align-items: flex-start; justify-content: space-between; }
+  .figure { min-width: 0; flex: 1 1 0; }
+  .figure:last-child { text-align: right; }
+  .figures .figure:only-child { text-align: left; }
+  .figure .value { font-size: clamp(14px, 1.25vw, 17px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
+  .figure .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+  .figure.alarm .value, .figure.alarm .label { color: var(--down); }
+  .no-order { margin-top: 10px; padding-top: 8px; color: var(--muted); font-size: clamp(12px, 1vw, 14px); font-style: italic; }
+  .order.empty .figures { margin-top: 8px; }
+
+  /* ---------- "All" view: every area at once, compact cards ---------- */
+  body.all-areas #areas { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 10px; }
+  body.all-areas .area {
+    flex: var(--cols, 1) 1 calc(var(--cols, 1) * 158px); min-width: 0;
+    border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 10px;
+    background: var(--area-bg);
+  }
+  body.all-areas .grid { grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 7px; }
+  body.all-areas .area > h2 { display: block; font-size: clamp(12px, 1.05vw, 14px); margin: 0 0 7px; padding: 0 1px; text-transform: uppercase; letter-spacing: .06em; border: 0; }
+  body.all-areas .area > h2 .count { font-size: 11px; letter-spacing: 0; text-transform: none; }
+  body.all-areas .machine { min-height: 0; padding: 9px 11px 10px; border-left-width: 5px; }
+  body.all-areas .detail, body.all-areas .status, body.all-areas .code, body.all-areas .product { display: none; }
+  body.all-areas .name { font-size: clamp(14px, 1.2vw, 17px); }
+  body.all-areas .order { margin-top: 5px; padding-top: 5px; }
+  body.all-areas .order-code { font-size: clamp(12px, 1.05vw, 15px); }
+  body.all-areas .no-order { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 13px; }
+  body.one-area .area > h2 { display: none; }
+
+  @media (max-width: 640px) {
+    body { overflow: auto; height: auto; }
+    #areas { overflow: visible; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .light, .machine.down .light, .machine.changed,
+    #areas.forward, #areas.backward, .product.slides:hover > span { animation: none !important; }
+    .pill, .pill-layer { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="left">
+    <div class="brand">
+      <a class="home" href="../" data-i18n-title="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9v12h4.5v-6.5h4V21h4.5V9"/></svg><span class="sr" data-i18n="back"></span></a>
+      <h1 data-i18n="title"></h1>
+    </div>
+    <span class="summary" id="summary"></span>
+  </div>
+  <div class="right">
+    <button type="button" class="icon-button" id="theme"></button>
+    <span data-lang-switch></span>
+    <div class="clock"><div class="time" id="time">—</div><div class="date" id="date"></div></div>
+  </div>
+</header>
+
+<div id="notice" role="alert"></div>
+<div class="tabs" id="tabs" role="tablist"></div>
+<div id="areas"></div>
+
+<script src="../shared/i18n.js"></script>
+<script src="../shared/plant.js"></script>
+<script>
+I18N.add({
+  es: {
+    title: "Estado de planta",
+    back: "Inicio",
+    all: "Todas",
+    loadError: "No se pudo cargar la simulación. Abre la página con serve.py o desde GitHub Pages.",
+    drawError: "Falló el dibujo del tablero: {msg}",
+    emptyArea: "Sin máquinas en esta área.",
+    "sum.run": "en marcha", "sum.plan": "pausa planificada", "sum.down": "paradas",
+    areaCount: "{n} de {total} en marcha",
+    "st.RUNNING": "EN MARCHA", "st.CHANGEOVER": "CAMBIO", "st.CLEANING": "LIMPIEZA",
+    "st.WAITING": "EN ESPERA", "st.DOWN": "PARADA", "st.NO_ORDER": "SIN ORDEN",
+    "st.OUT_OF_SERVICE": "FUERA DE SERVICIO",
+    lastOutput: "Último registro de producción {ago}",
+    ago: "hace {d}", justNow: "hace menos de 1 min", noOutput24: "sin registros en 24 h",
+    byOperator: "Detenida por el operador · {reason}",
+    bySystem: "Detenida por el sistema · {reason}",
+    sanitationWindow: "{reason} · dom 22:00 – lun 06:00",
+    noOrderSince: "{reason} · último registro {ago}",
+    lotPrefix: "OT",
+    noOrder: "Sin orden en proceso",
+    noOrderShort: "Sin OT",
+    "fig.running": "en ejecución", "fig.stopped": "detenida",
+    "fig.CHANGEOVER": "en cambio", "fig.CLEANING": "en limpieza",
+    "fig.WAITING": "en espera", "fig.NO_ORDER": "sin orden",
+  },
+  en: {
+    title: "Plant status",
+    back: "Home",
+    all: "All",
+    loadError: "Couldn't load the simulation. Open this page through serve.py or GitHub Pages.",
+    drawError: "The dashboard failed to draw: {msg}",
+    emptyArea: "No machines in this area.",
+    "sum.run": "running", "sum.plan": "planned stop", "sum.down": "down",
+    areaCount: "{n} of {total} running",
+    "st.RUNNING": "RUNNING", "st.CHANGEOVER": "CHANGEOVER", "st.CLEANING": "CLEANING",
+    "st.WAITING": "WAITING", "st.DOWN": "DOWN", "st.NO_ORDER": "NO ORDER",
+    "st.OUT_OF_SERVICE": "OUT OF SERVICE",
+    lastOutput: "Last output logged {ago}",
+    ago: "{d} ago", justNow: "under a minute ago", noOutput24: "nothing logged in 24 h",
+    byOperator: "Stopped by the operator · {reason}",
+    bySystem: "Auto-stopped · {reason}",
+    sanitationWindow: "{reason} · Sun 22:00 – Mon 06:00",
+    noOrderSince: "{reason} · last output {ago}",
+    lotPrefix: "WO",
+    noOrder: "No order running",
+    noOrderShort: "No WO",
+    "fig.running": "running for", "fig.stopped": "stopped for",
+    "fig.CHANGEOVER": "in changeover", "fig.CLEANING": "cleaning for",
+    "fig.WAITING": "waiting for", "fig.NO_ORDER": "idle for",
+  },
+});
+
+const t = I18N.t;
+
+/* Every piece of text goes through here before it reaches innerHTML. */
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function duration(minutes) {
+  if (minutes == null) return "—";
+  const total = Math.floor(minutes);
+  if (total < 60) return `${total} min`;
+  const h = Math.floor(total / 60), m = total % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+function ago(minutes) {
+  if (minutes == null || minutes >= 1440) return t("noOutput24");
+  if (minutes < 1) return t("justNow");
+  return t("ago", { d: duration(minutes) });
+}
+
+/* The grey line under the machine name: why it is in that state. */
+function detail(m) {
+  const reason = I18N.pick(m.reasonText);
+  switch (m.status) {
+    case "RUNNING":  return t("lastOutput", { ago: ago(m.lastOutput) });
+    case "DOWN":     return t(m.reasonText?.by === "system" ? "bySystem" : "byOperator", { reason });
+    case "CLEANING": return t("sanitationWindow", { reason });
+    case "NO_ORDER": return t("noOrderSince", { reason, ago: ago(m.lastOutput) });
+    default:         return reason;
+  }
+}
+
+const previousStatus = {};
+
+function card(m) {
+  const tone = m.tone;
+  const statusText = t("st." + m.status);
+  const name = I18N.pick(m.alias);
+
+  let body;
+  if (m.lot) {
+    const stopped = m.status === "DOWN" ? `
+        <div class="figure alarm">
+          <div class="value">${duration(m.since)}</div>
+          <div class="label">${t("fig.stopped")}</div>
+        </div>` : "";
+    body = `
+      <div class="order">
+        <div class="order-line">
+          <span class="order-code">${t("lotPrefix")} ${m.lot.n}</span>
+          <span class="product"><span>${esc(I18N.pick(m.lot.product))}</span></span>
+        </div>
+        <div class="figures">
+          <div class="figure">
+            <div class="value">${duration(m.lot.runningFor)}</div>
+            <div class="label">${t("fig.running")}</div>
+          </div>${stopped}
+        </div>
+      </div>`;
+  } else {
+    const label = t("fig." + m.status);
+    const figure = m.status === "OUT_OF_SERVICE" ? "" : `
+        <div class="figure${tone === "down" ? " alarm" : ""}">
+          <div class="value">${duration(m.since)}</div>
+          <div class="label">${esc(label)}</div>
+        </div>`;
+    body = `
+      <div class="order empty">
+        <div class="no-order" data-short="${esc(t("noOrderShort"))}">${t("noOrder")}</div>
+        <div class="figures">${figure}</div>
+      </div>`;
+  }
+
+  const before = previousStatus[m.code];
+  const changed = before !== undefined && before !== m.status ? " changed" : "";
+  previousStatus[m.code] = m.status;
+
+  return `
+    <div class="machine ${tone}${changed}">
+      <div class="head">
+        <span class="title"><span class="light"></span><span class="name">${esc(name)}</span></span>
+        <span class="status-block">
+          <span class="status ${tone}">${esc(statusText)}</span>
+          <span class="code">${esc(m.code)}</span>
+        </span>
+      </div>
+      <div class="detail">${esc(detail(m))}</div>
+      ${body}
+    </div>`;
+}
+
+/* ---------- area tabs ---------- */
+let chosen = "";
+try { chosen = localStorage.getItem("plantaDemo.plant.area") || ""; } catch (e) { /* ignore */ }
+let tabOrder = [];
+let direction = null;
+let lastSnapshot = null;
+
+function choose(key) {
+  if (key === chosen) return;
+  const from = tabOrder.indexOf(chosen), to = tabOrder.indexOf(key);
+  direction = from < 0 || to < 0 || from === to ? null : (to > from ? "forward" : "backward");
+  chosen = key;
+  try { localStorage.setItem("plantaDemo.plant.area", key); } catch (e) { /* ignore */ }
+  if (lastSnapshot) draw(lastSnapshot);
+}
+
+/* Each tab carries a red badge with its machines stopped without a plan ("All": the whole plant).
+   The tabs are rebuilt only when a label or a badge changes, and the keyboard focus is put back. */
+function drawTabs(areas) {
+  const down = list => list.flatMap(a => a.machines).filter(m => m.tone === "down").length;
+  const tabs = [{ key: "", title: t("all"), down: down(areas) }]
+    .concat(areas.map(a => ({ key: a.key, title: I18N.pick(a.title), down: down([a]) })));
+  tabOrder = tabs.map(x => x.key);
+  if (!tabOrder.includes(chosen)) chosen = "";
+  const box = document.getElementById("tabs");
+  const label = x => esc(x.title) + (x.down ? `<span class="stopped">${x.down}</span>` : "");
+  const signature = tabs.map(x => x.key + ":" + x.title + ":" + x.down).join("|");
+  if (box.dataset.signature !== signature) {
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    box.dataset.signature = signature;
+    box.innerHTML =
+      `<span class="pill unplaced" aria-hidden="true"><span class="pill-layer">${
+        tabs.map(x => `<span>${label(x)}</span>`).join("")}</span></span>` +
+      tabs.map(x => `<button type="button" role="tab" data-key="${esc(x.key)}">${label(x)}</button>`).join("");
+    box.querySelectorAll(":scope > button").forEach(b => b.addEventListener("click", () => choose(b.dataset.key)));
+    if (focused != null) { const b = box.querySelector(`:scope > button[data-key="${focused}"]`); if (b) b.focus(); }
+  }
+  box.querySelectorAll(":scope > button").forEach((b, i) => {
+    const active = tabs[i].key === chosen;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", active);
+  });
+  placePill();
+}
+
+function placePill() {
+  const box = document.getElementById("tabs");
+  const pill = box.querySelector(".pill");
+  const active = box.querySelector(":scope > button.active");
+  if (!pill || !active) return;
+  pill.style.width = active.offsetWidth + "px";
+  pill.style.height = active.offsetHeight + "px";
+  pill.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+  const layer = pill.querySelector(".pill-layer");
+  // Exact (fractional) width, so the copies wrap at the same place as the buttons.
+  layer.style.width = box.getBoundingClientRect().width + "px";
+  layer.style.transform = `translate(${-active.offsetLeft}px, ${-active.offsetTop}px)`;
+  if (pill.classList.contains("unplaced")) requestAnimationFrame(() => pill.classList.remove("unplaced"));
+}
+
+/* ---------- layout ---------- */
+const MIN_CARD = 400, MIN_CARD_TIGHT = 230, MAX_ROWS = 3, GAP = 8, CELL = 158, WORTH_FILLING = 3;
+
+/* Columns for one area on its own: start comfortable, squeeze only if it
+   would not fit in MAX_ROWS rows, and share the rows evenly (5 + 4, not 6 + 3). */
+function columns(count) {
+  const width = document.getElementById("areas").clientWidth || 1200;
+  const fit = w => Math.max(1, Math.floor((width + GAP) / (w + GAP)));
+  let min = MIN_CARD;
+  while (min > MIN_CARD_TIGHT && Math.ceil(count / fit(min)) > MAX_ROWS) min -= 10;
+  const perRow = fit(min);
+  if (count <= perRow) return count;
+  return Math.ceil(count / Math.ceil(count / perRow));
+}
+
+/* "All" view: areas share the rows. An area that fits in a row is never split:
+   if it does not fit in what is left, it starts a new row. Only an area wider
+   than a whole row takes the rest of the current one (if at least
+   WORTH_FILLING cells are left) and wraps. */
+function shareColumns(areas) {
+  const width = document.getElementById("areas").clientWidth || 1200;
+  const perRow = Math.max(1, Math.floor(width / CELL));
+  let free = perRow;
+  for (const a of areas) {
+    const n = a.machines.length || 1;
+    if (n <= free) { a.cols = n; free -= n; }
+    else if (n > perRow && free >= WORTH_FILLING) { a.cols = free; free = 0; }
+    else { a.cols = Math.min(n, perRow); free = perRow - a.cols; }
+    if (free <= 0) free = perRow;
+  }
+}
+
+function section(a, all) {
+  const roomy = !all && a.machines.length <= 2 ? " roomy" : "";
+  const cols = !all && !roomy && a.machines.length
+    ? ` style="grid-template-columns: repeat(${columns(a.machines.length)}, minmax(0, 1fr))"` : "";
+  const cards = a.machines.length
+    ? `<div class="grid${roomy}"${cols}>${a.machines.map(card).join("")}</div>`
+    : `<p class="empty-area">${t("emptyArea")}</p>`;
+  return `
+    <section class="area" style="--cols: ${a.cols || a.machines.length || 1}">
+      <h2>${esc(I18N.pick(a.title))}
+        <span class="count${a.running === 0 ? " none" : ""}">${t("areaCount", { n: a.running, total: a.total })}</span>
+      </h2>
+      ${cards}
+    </section>`;
+}
+
+function drawSummary(areas) {
+  const machines = areas.flatMap(a => a.machines);
+  const count = tone => machines.filter(m => m.tone === tone).length;
+  const group = (tone, n, what) => `
+    <span class="group${n === 0 ? " empty" : ""}">
+      <span class="dot ${tone}"></span><span class="count">${n}</span><span class="what">${what}</span>
+    </span>`;
+  document.getElementById("summary").innerHTML =
+    group("run", count("run"), t("sum.run")) +
+    group("plan", count("plan"), t("sum.plan")) +
+    group("down", count("down"), t("sum.down"));
+}
+
+/* Long product names slide on hover at the same pixels per second. */
+const SLIDE_SPEED = 45;
+function markOverflowing() {
+  document.querySelectorAll(".product").forEach(box => {
+    const text = box.firstElementChild;
+    const extra = text.scrollWidth - box.clientWidth;
+    box.classList.toggle("slides", extra > 4);
+    if (extra > 4) {
+      box.style.setProperty("--travel", `-${extra}px`);
+      box.style.setProperty("--dur", `${Math.max(0.4, extra / SLIDE_SPEED * 1.06).toFixed(2)}s`);
+    }
+  });
+}
+
+/* Cards in the same grid share the height of the tallest one. */
+function equalHeights() {
+  document.querySelectorAll(".grid").forEach(grid => {
+    const cards = grid.querySelectorAll(".machine");
+    cards.forEach(c => c.style.removeProperty("height"));
+    const tallest = Math.max(0, ...[...cards].map(c => c.getBoundingClientRect().height));
+    if (tallest > 0) cards.forEach(c => { c.style.height = Math.ceil(tallest) + "px"; });
+  });
+}
+
+function draw(snap) {
+  const areas = snap.areas;
+  drawTabs(areas);
+  const visible = chosen ? areas.filter(a => a.key === chosen) : areas;
+  drawSummary(visible);
+  const all = visible.length !== 1;
+  document.body.classList.toggle("one-area", !all);
+  document.body.classList.toggle("all-areas", all);
+  if (all) shareColumns(visible);
+  const zone = document.getElementById("areas");
+  zone.innerHTML = visible.map(a => section(a, all)).join("");
+  zone.querySelectorAll(".no-order").forEach(el => { if (all) el.textContent = el.dataset.short; });
+  zone.classList.remove("forward", "backward");
+  if (direction) { void zone.offsetWidth; zone.classList.add(direction); direction = null; }
+  equalHeights();
+  markOverflowing();
+}
+
+/* ---------- refresh (the clock and theme live in shared/header.js) ---------- */
+function refresh() {
+  const notice = document.getElementById("notice");
+  try {
+    lastSnapshot = Plant.snapshot(new Date());
+    draw(lastSnapshot);
+    notice.classList.remove("visible");
+  } catch (e) {
+    notice.textContent = t("drawError", { msg: e.message });
+    notice.classList.add("visible");
+  }
+}
+
+let resizeTimer = null;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (lastSnapshot) draw(lastSnapshot); }, 150);
+});
+
+I18N.onChange(() => { if (lastSnapshot) draw(lastSnapshot); });
+
+(async () => {
+  try {
+    await Plant.load("../data/events.json");
+  } catch (e) {
+    const notice = document.getElementById("notice");
+    notice.textContent = t("loadError");
+    notice.classList.add("visible");
+    return;
+  }
+  refresh();
+  setInterval(refresh, 10000);
+})();
+</script>
+</body>
+</html>
